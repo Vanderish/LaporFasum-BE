@@ -4,6 +4,7 @@ from fastapi.responses import JSONResponse
 from app.api.routes import auth_route
 from app.api.routes import user_route
 from app.api.routes import admin_kecamatan_route
+from app.api.routes import admin_kabupaten_route
 from app.api.routes import kategori_route
 from app.api.routes import master_route
 from app.api.routes import laporan_route
@@ -68,6 +69,7 @@ cloudinary.config(
 app.include_router(auth_route.router)
 app.include_router(user_route.router)
 app.include_router(admin_kecamatan_route.router)
+app.include_router(admin_kabupaten_route.router)
 app.include_router(kategori_route.router)
 app.include_router(master_route.router)
 app.include_router(laporan_route.router)

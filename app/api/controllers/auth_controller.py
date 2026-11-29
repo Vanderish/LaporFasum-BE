@@ -32,6 +32,25 @@ async def register_user(
                 detail="Email atau NIK sudah terdaftar"
             )
         
+        # Validasi khusus admin kecamatan (role 2): 1 kecamatan hanya boleh punya 1 admin
+        if role_id == 2:
+            if not id_kecamatan:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Admin kecamatan wajib memiliki id_kecamatan"
+                )
+            
+            cursor.execute("SELECT id_kecamatan FROM kecamatan WHERE id_kecamatan = %s", (id_kecamatan,))
+            if not cursor.fetchone():
+                raise HTTPException(status_code=404, detail="Kecamatan tidak ditemukan")
+            
+            cursor.execute("SELECT id_user FROM users WHERE id_role = 2 AND id_kecamatan = %s", (id_kecamatan,))
+            if cursor.fetchone():
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Kecamatan ini sudah memiliki admin"
+                )
+        
         hashed_password = get_password_hash(password)
         
         cursor.execute(

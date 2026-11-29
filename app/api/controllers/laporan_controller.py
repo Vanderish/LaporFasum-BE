@@ -130,9 +130,10 @@ def get_laporan_list(
             query += " AND l.id_kecamatan_kejadian = %s"
             params.append(id_kecamatan)
         elif id_role == 3:
-            # Admin kabupaten hanya lihat laporan "Diterima" (sudah diverifikasi kecamatan)
-            query += " AND l.status_terkini = %s"
-            params.append("Diterima")
+            # Admin kabupaten lihat laporan yang sedang ditanganinya:
+            # Diterima (menunggu), Diproses, dan tetap melihat yang sudah Selesai
+            query += " AND l.status_terkini IN (%s, %s, %s)"
+            params.extend(["Diterima", "Diproses", "Selesai"])
         else:
             raise HTTPException(status_code=403, detail="Akses ditolak")
         
@@ -140,8 +141,10 @@ def get_laporan_list(
         if status:
             # Remove the auto-added status filter for role 3 if user specifies different
             if id_role == 3:
-                query = query.replace(" AND l.status_terkini = %s", "", 1)
+                query = query.replace(" AND l.status_terkini IN (%s, %s, %s)", "", 1)
                 params.remove("Diterima")
+                params.remove("Diproses")
+                params.remove("Selesai")
             query += " AND l.status_terkini = %s"
             params.append(status)
         

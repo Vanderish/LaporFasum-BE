@@ -330,13 +330,17 @@ def update_laporan_status(id_laporan: int, status_terkini: str, kewenangan_penan
                 raise HTTPException(status_code=400, detail="Admin Kecamatan hanya bisa verifikasi: Menunggu Verifikasi → Diterima/Ditolak")
         
         elif id_role == 3:  # Admin Kabupaten
-            # Boleh: Diterima → Diproses/Selesai, Diproses → Selesai
-            if status_lama == "Diterima" and status_terkini in ["Diproses", "Selesai"]:
+            # Boleh: Diterima → Diproses, Diproses → Selesai
+            # Diterima → Selesai HARUS lewat Diproses dulu
+            if status_lama == "Diterima" and status_terkini == "Diproses":
                 pass
             elif status_lama == "Diproses" and status_terkini == "Selesai":
                 pass
             else:
-                raise HTTPException(status_code=400, detail="Admin Kabupaten hanya bisa: Diterima → Diproses/Selesai atau Diproses → Selesai")
+                raise HTTPException(
+                    status_code=400, 
+                    detail="Admin Kabupaten harus melewati status 'Diproses' terlebih dahulu. Urutan: Diterima → Diproses → Selesai"
+                )
         
 # Update laporan
         cursor.execute("""
@@ -361,6 +365,16 @@ def update_laporan_status(id_laporan: int, status_terkini: str, kewenangan_penan
                     INSERT INTO notifikasi (id_user, id_laporan, judul, pesan, tipe_notifikasi)
                     VALUES (%s, %s, %s, %s, %s)
                 """, (admin["id_user"], id_laporan, "Laporan Diterima Admin Kecamatan", f"Laporan '{judul_laporan}' telah diverifikasi oleh admin kecamatan.", 'status_laporan'))
+        
+        elif status_terkini == "Diproses" and id_role == 3:
+            # Admin kabupaten mulai proses -> notify pelapor
+            pesan_notif = f"Laporan '{judul_laporan}' sedang diproses."
+            if pesan:
+                pesan_notif += f" Catatan admin: {pesan}"
+            cursor.execute("""
+                INSERT INTO notifikasi (id_user, id_laporan, judul, pesan, tipe_notifikasi)
+                VALUES (%s, %s, %s, %s, %s)
+            """, (id_pelapor, id_laporan, "Laporan Sedang Diproses", pesan_notif, 'status_laporan'))
         
         elif status_terkini == "Selesai" and id_role == 3:
             # Admin kabupaten selesaikan -> notify pelapor

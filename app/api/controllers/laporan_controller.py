@@ -284,7 +284,7 @@ def update_laporan_status(id_laporan: int, status_terkini: str, kewenangan_penan
             raise HTTPException(status_code=403, detail="Hanya admin yang bisa mengubah status")
         
         # Validasi pemilik laporan (role 2 hanya liat kecamatan sendiri)
-        cursor.execute("SELECT status_terkini, id_pelapor, judul_laporan, id_kecamatan_kejadian FROM laporan WHERE id_laporan = %s", (id_laporan,))
+        cursor.execute("SELECT status_terkini, id_pelapor, judul_laporan, id_kecamatan_kejadian, kewenangan_penanganan FROM laporan WHERE id_laporan = %s", (id_laporan,))
         laporan = cursor.fetchone()
         
         if not laporan:
@@ -323,13 +323,33 @@ def update_laporan_status(id_laporan: int, status_terkini: str, kewenangan_penan
                 raise HTTPException(status_code=400, detail="Hanya bisa menolak dari status 'Menunggu Verifikasi'")
         
         if id_role == 2:  # Admin Kecamatan
-            # Hanya boleh: Menunggu Verifikasi → Diterima/Ditolak
+            allowed_for_kec = ["Diproses", "Selesai"]
+            is_lower_kewenangan = laporan.get("kewenangan_penanganan") in["Kecamatan", "Desa"]
+            
             if status_lama == "Menunggu Verifikasi" and status_terkini in ["Diterima", "Ditolak"]:
                 pass
+            elif status_lama == "Diterima" and status_terkini in allowed_for_kec and is_lower_kewenangan:
+                pass
+            elif status_lama == "Diproses" and status_terkini == "Selesai" and is_lower_kewenangan:
+                pass
             else:
-                raise HTTPException(status_code=400, detail="Admin Kecamatan hanya bisa verifikasi: Menunggu Verifikasi → Diterima/Ditolak")
+                if is_lower_kewenangan:
+                    raise HTTPException(
+                        status_code=400, 
+                        detail="Admin kecamatan hanya bisa Diproses/Selesai jika kewenangan kecamatan/desa"
+                    )
+                else:
+                    raise HTTPException(status_code=400, detail="Admin Kecamatan hanya bisa verifikasi: Menunggu Verifikasi → Diterima/Ditolak")
         
         elif id_role == 3:  # Admin Kabupaten
+            # Admin kabupaten TIDAK bisa mengubah laporan dengan kewenangan kecamatan/desa
+            is_lower_kewenangan = laporan.get("kewenangan_penanganan") in ["Kecamatan", "Desa"]
+            if is_lower_kewenangan:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Laporan ini kewenangan kecamatan/desa, tidak bisa diubah oleh admin kabupaten"
+                )
+            
             # Boleh: Diterima → Diproses, Diproses → Selesai
             # Diterima → Selesai HARUS lewat Diproses dulu
             if status_lama == "Diterima" and status_terkini == "Diproses":
@@ -343,11 +363,19 @@ def update_laporan_status(id_laporan: int, status_terkini: str, kewenangan_penan
                 )
         
 # Update laporan
-        cursor.execute("""
-            UPDATE laporan 
-            SET status_terkini = %s, kewenangan_penanganan = %s, pesan = %s
-            WHERE id_laporan = %s
-        """, (status_terkini, kewenangan_penanganan, pesan, id_laporan))
+        # Only update kewenangan_penanganan if provided (not None)
+        if kewenangan_penanganan is not None:
+            cursor.execute("""
+                UPDATE laporan 
+                SET status_terkini = %s, kewenangan_penanganan = %s, pesan = %s
+                WHERE id_laporan = %s
+            """, (status_terkini, kewenangan_penanganan, pesan, id_laporan))
+        else:
+            cursor.execute("""
+                UPDATE laporan 
+                SET status_terkini = %s, pesan = %s
+                WHERE id_laporan = %s
+            """, (status_terkini, pesan, id_laporan))
         
         # Insert ke riwayat
         cursor.execute("""
@@ -356,6 +384,8 @@ def update_laporan_status(id_laporan: int, status_terkini: str, kewenangan_penan
         """, (id_laporan, current_user.get("id_user"), status_terkini, tanggapan_admin or f"Status diubah dari {status_lama} ke {status_terkini}"))
         
         # Notifikasi logic
+        is_lower_kewenangan = laporan.get("kewenangan_penanganan") in ["Kecamatan", "Desa"]
+        
         if status_terkini == "Diterima" and id_role == 2:
             # Admin kecamatan verifikasi -> notify admin kabupaten
             cursor.execute("SELECT id_user FROM users WHERE id_role = 3 AND id_kabupaten = 1")
@@ -385,6 +415,33 @@ def update_laporan_status(id_laporan: int, status_terkini: str, kewenangan_penan
                 INSERT INTO notifikasi (id_user, id_laporan, judul, pesan, tipe_notifikasi)
                 VALUES (%s, %s, %s, %s, %s)
             """, (id_pelapor, id_laporan, "Laporan Selesai", pesan_notif, 'status_laporan'))
+        
+        elif status_terkini in ["Diproses", "Selesai"] and id_role == 2 and is_lower_kewenangan:
+            # Admin kecamatan memproses/menyelesaikan laporan kewenangan kecamatan/desa
+            # Notify pelapor
+            if status_terkini == "Diproses":
+                judul_notif = "Laporan Sedang Diproses"
+                pesan_notif = f"Laporan '{judul_laporan}' sedang diproses oleh admin kecamatan."
+            else:
+                judul_notif = "Laporan Selesai"
+                pesan_notif = f"Laporan '{judul_laporan}' telah selesai ditangani oleh admin kecamatan."
+            
+            if pesan:
+                pesan_notif += f" Catatan admin: {pesan}"
+            
+            cursor.execute("""
+                INSERT INTO notifikasi (id_user, id_laporan, judul, pesan, tipe_notifikasi)
+                VALUES (%s, %s, %s, %s, %s)
+            """, (id_pelapor, id_laporan, judul_notif, pesan_notif, 'status_laporan'))
+            
+            # Notify admin kabupaten juga
+            cursor.execute("SELECT id_user FROM users WHERE id_role = 3 AND id_kabupaten = 1")
+            admin_kab = cursor.fetchall()
+            for admin in admin_kab:
+                cursor.execute("""
+                    INSERT INTO notifikasi (id_user, id_laporan, judul, pesan, tipe_notifikasi)
+                    VALUES (%s, %s, %s, %s, %s)
+                """, (admin["id_user"], id_laporan, f"Laporan {judul_notif} (Kewenangan Kecamatan)", f"Laporan '{judul_laporan}' status diubah ke {status_terkini} oleh admin kecamatan.", 'status_laporan'))
         
         elif status_terkini in ["Diterima", "Ditolak"]:
             # Existing notification to pelapor

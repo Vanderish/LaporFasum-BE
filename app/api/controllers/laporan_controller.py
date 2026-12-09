@@ -79,7 +79,7 @@ def create_laporan(
         
         cursor.execute("""
             INSERT INTO laporan (judul_laporan, deskripsi_laporan, foto_bukti, latitude, longitude, status_terkini, id_kategori, id_kecamatan_kejadian, id_fasilitas_umum, id_pelapor, kewenangan_penanganan, created_at)
-            VALUES (%s, %s, %s, %s, %s, 'Menunggu Verifikasi', NULL, %s, %s, %s, %s, CONVERT_TZ(NOW(), 'UTC', 'Asia/Jakarta'))
+            VALUES (%s, %s, %s, %s, %s, 'Menunggu Verifikasi', NULL, %s, %s, %s, %s, DATE_ADD(NOW(), INTERVAL 7 HOUR))
         """, (judul_laporan, deskripsi, foto_url, latitude, longitude, id_kecamatan_kejadian, id_fasilitas_umum, id_user, kewenangan_penanganan))
         db.commit()
         

@@ -19,6 +19,7 @@ def create_laporan(
     longitude: float = Form(...),
     id_kecamatan_kejadian: Optional[int] = Form(None),
     id_fasilitas_umum: Optional[int] = Form(None),
+    kewenangan_penanganan: Optional[str] = Form(None),
     foto_bukti: UploadFile = File(...),
     current_user: dict = None
 ):
@@ -64,10 +65,22 @@ def create_laporan(
         if not id_kecamatan_kejadian:
             id_kecamatan_kejadian = current_user.get("id_kecamatan")
         
+        # Derive kewenangan_penanganan from fasilitas if not provided
+        if not kewenangan_penanganan and id_fasilitas_umum:
+            cursor.execute("SELECT status_kepemilikan FROM fasilitas_umum WHERE id_fasilitas_umum = %s", (id_fasilitas_umum,))
+            fasilitas = cursor.fetchone()
+            if fasilitas:
+                kewenangan_penanganan = fasilitas.get("status_kepemilikan")
+        
+        # Validate kewenangan_penanganan against enum (None => null is allowed)
+        valid_kewenangan = ["Desa", "Kecamatan", "Kabupaten", "Provinsi", "Nasional"]
+        if kewenangan_penanganan and kewenangan_penanganan not in valid_kewenangan:
+            kewenangan_penanganan = None
+        
         cursor.execute("""
-            INSERT INTO laporan (judul_laporan, deskripsi_laporan, foto_bukti, latitude, longitude, status_terkini, id_kategori, id_kecamatan_kejadian, id_fasilitas_umum, id_pelapor)
-            VALUES (%s, %s, %s, %s, %s, 'Menunggu Verifikasi', NULL, %s, %s, %s)
-        """, (judul_laporan, deskripsi, foto_url, latitude, longitude, id_kecamatan_kejadian, id_fasilitas_umum, id_user))
+            INSERT INTO laporan (judul_laporan, deskripsi_laporan, foto_bukti, latitude, longitude, status_terkini, id_kategori, id_kecamatan_kejadian, id_fasilitas_umum, id_pelapor, kewenangan_penanganan, created_at)
+            VALUES (%s, %s, %s, %s, %s, 'Menunggu Verifikasi', NULL, %s, %s, %s, %s, CONVERT_TZ(NOW(), 'UTC', 'Asia/Jakarta'))
+        """, (judul_laporan, deskripsi, foto_url, latitude, longitude, id_kecamatan_kejadian, id_fasilitas_umum, id_user, kewenangan_penanganan))
         db.commit()
         
         id_laporan = cursor.lastrowid

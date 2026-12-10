@@ -24,7 +24,7 @@ def get_titik_laporan(
     limit: int = Query(100, ge=1, le=200, description="Items per page"),
     current_user: dict = Depends(get_current_user)
 ):
-    return peta_controller.get_titik_laporan(page=page, limit=limit)
+    return peta_controller.get_titik_laporan(page=page, limit=limit, current_user=current_user)
 
 
 @router.get("/fasilitas-umum")

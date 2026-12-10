@@ -141,7 +141,7 @@ def get_infrastruktur(kepemilikan: str = None, page: int = 1, limit: int = 100):
         cursor.close()
         db.close()
 
-def get_titik_laporan(page: int = 1, limit: int = 100):
+def get_titik_laporan(page: int = 1, limit: int = 100, current_user: dict = None):
     db = get_db_connection()
     if not db:
         raise HTTPException(status_code=500, detail="Koneksi database gagal")
@@ -149,27 +149,45 @@ def get_titik_laporan(page: int = 1, limit: int = 100):
     cursor = db.cursor(dictionary=True)
     
     try:
+        id_role = current_user.get("id_role")
+        id_kecamatan = current_user.get("id_kecamatan")
+        
         query = """
             SELECT l.id_laporan, l.judul_laporan, l.latitude, l.longitude, 
                    l.status_terkini, k.nama_kategori, l.kewenangan_penanganan
             FROM laporan l
             JOIN kategori_fasilitas k ON l.id_kategori = k.id_kategori
-            WHERE l.status_terkini IN ('Menunggu Verifikasi', 'Diterima', 'Selesai')
+            WHERE l.status_terkini IN ('Menunggu Verifikasi', 'Diterima', 'Diproses', 'Selesai')
         """
+        params = []
+        
+        # Role 1 (Warga) - no filter (sees all)
+        # Role 2 (Admin Kec) - filter by kecamatan
+        if id_role == 2:
+            query += " AND l.id_kecamatan_kejadian = %s"
+            params.append(id_kecamatan)
+        # Role 3 (Admin Kab) - no filter (sees all laporan in kabupaten)
         
         count_query = """
             SELECT COUNT(*) as total
             FROM laporan l
             JOIN kategori_fasilitas k ON l.id_kategori = k.id_kategori
-            WHERE l.status_terkini IN ('Menunggu Verifikasi', 'Diterima', 'Selesai')
+            WHERE l.status_terkini IN ('Menunggu Verifikasi', 'Diterima', 'Diproses', 'Selesai')
         """
-        cursor.execute(count_query)
+        count_params = []
+        
+        if id_role == 2:
+            count_query += " AND l.id_kecamatan_kejadian = %s"
+            count_params.append(id_kecamatan)
+        
+        cursor.execute(count_query, tuple(count_params))
         total = cursor.fetchone()["total"]
         
         offset = (page - 1) * limit
         query += " ORDER BY l.created_at DESC LIMIT %s OFFSET %s"
+        params.extend([limit, offset])
         
-        cursor.execute(query, (limit, offset))
+        cursor.execute(query, tuple(params))
         rows = cursor.fetchall()
         
         features = []
